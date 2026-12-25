@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>City Quests</title>
+<style>body{display:grid;place-items:center;min-height:90dvh;background:#142d32;color:#fff4db;font:18px/1.5 system-ui;text-align:center}p{max-width:320px}</style>
+<p role="status">Откройте полную ссылку из приглашения.</p>
+<script>
+async function unlock() {
+  const status = document.querySelector("p")
+  const token = location.hash.slice(1)
+  if (!/^[a-f0-9]{64}$/.test(token)) return
+  status.textContent = "Загружаем материалы квеста…"
+  try {
+    await navigator.serviceWorker.register("./sw.js")
+    const worker = (await navigator.serviceWorker.ready).active
+    const response = await fetch("./quest.bin", {cache:"no-store"})
+    if (!response.ok) throw new Error()
+    const bytes = new Uint8Array(await response.arrayBuffer())
+    const key = await crypto.subtle.importKey("raw",Uint8Array.from(token.match(/../g),v=>parseInt(v,16)), "AES-GCM",false,["decrypt"])
+    const raw = await crypto.subtle.decrypt({name:"AES-GCM",iv:bytes.slice(0,12)},key,bytes.slice(12))
+    const stream = new Blob([raw]).stream().pipeThrough(new DecompressionStream("gzip"))
+    const assets = await new Response(stream).json()
+    const cache = await caches.open("city-quests-archivist")
+    for (const [path,type,encoded] of assets) {
+      const file = Uint8Array.from(atob(encoded),c=>c.charCodeAt(0))
+      await cache.put(path,new Response(file,{headers:{"Content-Type":type}}))
+    }
+    location.replace(location.pathname)
+  } catch {
+    status.textContent = "Не удалось открыть квест. Проверьте подключение и откройте ссылку из приглашения в Safari или Chrome."
+  }
+}
+unlock()
+</script>
+</html>
